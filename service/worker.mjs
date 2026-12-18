@@ -1,5 +1,6 @@
 import {diagnosticsHandle,purgeDiagnostics} from './diagnostics.mjs';
 import {rankedHandle,rankedRoom,RankedError} from './ranked.mjs';
+import {roomRecovery,roomRecoveryView,sweepRoomRecovery} from './room_recovery.mjs';
 import {socialHandle,SocialError} from './social.mjs';
 import {challongeHandle,ChallongeServiceError} from './challonge.mjs';
 // Private BTC lobby protocol v1. No game data, replay, credentials or chat logging.
@@ -206,8 +207,9 @@ export function snapshot(r, token, code) {
       matches:t.matches.map(m=>({id:m.id,round:m.round,p1:m.p1,p2:m.p2,winner:m.winner,score:m.score,state:m.state,code:m.code,
         name1:m.p1===null?'Por definir':nameOf(t,m.p1),name2:m.p2===null?'Por definir':nameOf(t,m.p2),bots:false,playable:true,confirmations:Object.keys(m.reports).length}))}};
   if(r.duel) {
-    const {battle,...publicDuel}=r.duel;result.duel=publicDuel;
-    if(battle){result.combat=snapshot({...r,tournament:battle,duel:null},token,code).tournament;result.combat.mode='duel';}
+    const {battle,recovery,...publicDuel}=r.duel;result.duel=publicDuel;
+    if(battle){result.combat=snapshot({...r,tournament:battle,duel:null},token,code).tournament;result.combat.mode='duel';
+      if(!r.ranked_id)Object.assign(result.combat,roomRecoveryView(r,u.id));}
   }
   return result;
 }
@@ -224,6 +226,7 @@ export function apply(r, d, now, code, passwordVerified=false,socialVerified=fal
     token=add(r,d.name,now);announce(r,r.users[token].name+' entró en la sala');
   } else if(typeof token!=='string'||!Object.hasOwn(r.users,token))fail('Ya no perteneces a esta sala (expulsión o desconexión)');
   const u=r.users[token];
+  if(!r.ranked_id)sweepRoomRecovery(r,now,announce);
   if(r.duel?.status==='pending'&&now>=r.duel.expires){r.duel=null;announce(r,'El desafío caducó sin respuesta.');}
   // A poll reads only; persist a heartbeat every 15 seconds to limit D1 writes.
   if(now-u.seen>=15000)u.seen=now;
@@ -239,10 +242,13 @@ export function apply(r, d, now, code, passwordVerified=false,socialVerified=fal
   } else if(d.op==='leave') {remove(r,token,'salió de la sala');return {left:true,room_code:'BTC-'+code};}
   else if(typeof d.op==='string'&&d.op.startsWith('duel_')) {
     if(r.kind==='tournament')fail('Los duelos libres se crean en Salas, fuera del torneo');
-    duelOp(r,u,d,now);
+    if(d.op.startsWith('duel_recovery_'))roomRecovery(r,u,d,now,announce,random,fail);
+    else duelOp(r,u,d,now);
   }
   else if(typeof d.op==='string'&&d.op.startsWith('tournament_')) {
     if(r.duel?.battle && d.tournament_id===r.duel.battle.id && ['tournament_code','tournament_report'].includes(d.op)) {
+      if(r.duel.recovery?.phase==='recovering')fail('El FT espera la respuesta a la reanudación');
+      if(d.op==='tournament_report'&&r.duel.recovery&&Array.isArray(d.score)&&d.score.some((v,i)=>v<r.duel.recovery.checkpoint[i]))fail('El resultado no puede reducir el marcador confirmado');
       const original=r.tournament;r.tournament=r.duel.battle;
       try{tournamentOp(r,u,d);}finally{r.duel.battle=r.tournament;r.tournament=original;}
     } else {

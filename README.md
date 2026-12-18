@@ -1,6 +1,6 @@
 # Rising Battle — Cliente BTC Competitive Edition
 
-Versión 2.1.2 para Windows x64. Salas casuales, amigos, chat, duelos FT y ranked provisional.
+Versión 2.1.3 para Windows x64. Salas casuales, amigos, chat, duelos FT y ranked provisional.
 
 El motor BTC 0.1.38.1 está incluido y permanece fijo. Instala tus propios datos desde una ISO competitiva y una memory compatible. Los paquetes no distribuyen datos de disco, memory, perfiles, credenciales ni registros personales.
 
@@ -19,3 +19,5 @@ Consulta RELEASE-NOTES.md para cambios y límites de validación. Los metadatos 
 Construcción pública: instala requirements-build.txt y ejecuta python -m PyInstaller --noconfirm --distpath dist-web --workpath build-web "build_gui/Competitive Web Client.spec".
 
 La edición privada de administrador añade Reportes y una ventana integrada para el panel remoto protegido por Cloudflare Access. No incorpora secretos. Se distribuye por separado y no se reemplaza mediante el actualizador público.
+
+En duelos de sala, ambos luchadores pueden continuar tras un desync coincidente con el último marcador confirmado. El aviso aparece en la sala y permite aceptar o cancelar; se mantiene la sala y su chat. Necesita ambos clientes 2.1.3 y el receptor actualizado. No concede puntos ni bonos de ranked.

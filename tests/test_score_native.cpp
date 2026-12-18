@@ -110,5 +110,11 @@ int main() {
     assert(!s.restore_score(2,0,2) && !s.restore_score(0,2,2));
     assert(s.restore_score(1,1,2));assert(s.observe(2));s.begin_tick(1,1,true,false,2);
     assert(s.setWinner==2 && s.wins[0]==1 && s.wins[1]==2);
+    for(unsigned ft=1;ft<=5;++ft) {
+        s.reset();s.begin_tick(0,0,true,false,ft);
+        assert(s.restore_score(ft-1,0,ft));
+        assert(s.observe(1));s.begin_tick(1,1,true,false,ft);
+        assert(s.setWinner==1 && s.wins[0]==ft);
+    }
     puts("Score OK: rematches, confirmation, corrected winners, rollback, draws, aborts, session reset.");
 }

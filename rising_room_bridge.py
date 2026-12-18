@@ -102,6 +102,8 @@ class RoomBridge:
         self.notice = "Crea una sala o únete por IP y clave."
         self.stop = threading.Event()
         self.ui_commands = queue.Queue(maxsize=16)
+        self.service_commands=queue.Queue(maxsize=16)
+        self.recovery_telemetry=None
         self._publish()
         self.thread = threading.Thread(target=self._work, daemon=True)
         self.thread.start()
@@ -115,6 +117,10 @@ class RoomBridge:
                 value = encoded(value, strings[name])
             setattr(command, name, value)
         self.ui_commands.put_nowait(command)
+
+    def submit_service(self,op,**values):
+        if op!='duel_recovery_vote':raise RoomError('Operación de sala no válida')
+        self.service_commands.put_nowait((op,values))
 
     def _publish(self):
         if self.profile_store and self.snapshot:
@@ -144,7 +150,7 @@ class RoomBridge:
             t = s.get("combat") or s.get("tournament")
             if t:
                 dst = state.tournament
-                dst.status = {"registration": 0, "running": 1, "finished": 2}[t["status"]]
+                dst.status = 0 if t.get('recovery') else {"registration": 0, "running": 1, "finished": 2}[t["status"]]
                 for key in ("ft", "characters", "enrolled", "role", "current", "champion", "revision"):
                     setattr(dst, key, t[key])
                 dst.self_enrolled = int(t["self_enrolled"])
@@ -386,6 +392,11 @@ class RoomBridge:
         last_ok = last_poll
         try:
             while not self.stop.wait(0.05):
+                try:
+                    operation,values=self.service_commands.get_nowait()
+                    if self.client:self.snapshot=self.client.send(operation,**values);self._publish()
+                except queue.Empty:pass
+                except (RoomError,OSError,ValueError) as exc:self.notice=str(exc)
                 seq = self.shared.command_seq
                 native_command = seq != self.shared.ack_seq
                 command = None
@@ -412,6 +423,10 @@ class RoomBridge:
                     last_poll = now
                     try:
                         self.snapshot = self.client.send("poll")
+                        combat=(self.snapshot or {}).get('combat') or {}
+                        if combat.get('recovery_supported') and combat.get('status')=='running' and not combat.get('recovery') and self.recovery_telemetry:
+                            values=self.recovery_telemetry()
+                            if values:self.snapshot=self.client.send('duel_recovery_heartbeat',**values)
                         last_ok = now
                     except (RoomError, ValueError, KeyError, TypeError) as exc:
                         self.notice = str(exc)

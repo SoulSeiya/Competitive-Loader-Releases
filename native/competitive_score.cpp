@@ -117,11 +117,12 @@ extern "C" void Competitive_ScoreBeginTick(unsigned tick) {
     const unsigned before = tracker.wins[0] + tracker.wins[1] + tracker.draws;
     tracker.begin_tick(tick, sRollMax > 0 ? sChecked : tick, online || practice, gPortResim != 0,
                        online ? CompetitiveFt(sRules) : practice ? practiceRules.ft : 0);
-    if(online && rankedStartSession && !resumeScoreUsed && tracker.target==2) {
-        const char *seed=SDL_getenv("BTC_RANKED_RESUME_SCORE");
+    const char *roomSeed=SDL_getenv("BTC_ROOM_RESUME_SCORE");
+    if(online && !resumeScoreUsed && ((rankedStartSession && tracker.target==2) || (!rankedStartSession && roomSeed && tracker.target>=1 && tracker.target<=5))) {
+        const char *seed=rankedStartSession?SDL_getenv("BTC_RANKED_RESUME_SCORE"):roomSeed;
         resumeScoreUsed=true; // Never reuse the launch's score in a later manual session.
-        if(seed && seed[0]>='0' && seed[0]<='1' && seed[1]==':' && seed[2]>='0' && seed[2]<='1' && !seed[3] &&
-           tracker.restore_score(seed[0]-'0',seed[2]-'0',2))
+        if(seed && seed[0]>='0' && seed[0]<'0'+tracker.target && seed[1]==':' && seed[2]>='0' && seed[2]<'0'+tracker.target && !seed[3] &&
+           tracker.restore_score(seed[0]-'0',seed[2]-'0',tracker.target))
             resumeRestored=true;
     }
     // Battle_Restart is inlined in the reviewed EXE (no direct calls to hook).
@@ -138,7 +139,7 @@ extern "C" void Competitive_ScoreBeginTick(unsigned tick) {
     }
     const unsigned exitTarget = tracker.target;
     SDL_UnlockSpinlock(&scoreLock);
-    if(resumeRestored)ScoreLog(stderr,"btc: ranked_resume_score P1=%u P2=%u target=2\n",a,b);
+    if(resumeRestored)ScoreLog(stderr,rankedStartSession?"btc: ranked_resume_score P1=%u P2=%u target=%u\n":"btc: room_resume_score P1=%u P2=%u target=%u\n",a,b,tracker.target);
     if (exitPad >= 0 && exitTarget >= 1 && exitTarget <= 5)
         ScoreLog(stderr, "btc: pause_exit loser=P%d P1=%u P2=%u target=%u\n", exitPad+1,
                  exitPad == 0 ? a : exitTarget, exitPad == 1 ? b : exitTarget, exitTarget);

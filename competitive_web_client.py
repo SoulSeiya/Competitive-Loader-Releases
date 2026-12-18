@@ -57,6 +57,8 @@ class ClientAPI:
         self._pending_game_close=None;self._auto_close_sets=set();self._pending_rematch=None
         self._direct_offers={}
         self._practice=None # rules of the offline CPU practice launched by this client
+        self._room_compat=None
+        self._bridge.recovery_telemetry=self._room_recovery_telemetry
         self._setup={"iso":"","destination":str(core.HERE/"CompetitiveRuntime"),"memory":"","phase":"choose","step":"","message":"","error":""}
 
     def _ranked_telemetry(self):
@@ -65,6 +67,18 @@ class ClientAPI:
                 'connected':summary.get('ranked_connected',False),'failed':summary.get('ranked_failed',False),
                 'desync_proof':summary.get('ranked_desync_proof'),
                 'score':summary.get('ranked_score'),'completed':summary.get('ranked_completed',False),'serial':summary.get('ranked_serial',0)}
+
+    def _room_recovery_telemetry(self):
+        room=self._bridge.snapshot or {};combat=room.get('combat') or {}
+        live=self._duel_live()
+        if not live or combat.get('role') not in (1,2) or self._bridge.invite==self._bridge.ranked_room_code:return None
+        if not self._room_compat:
+            from ranked_client import compatibility_key
+            self._room_compat=compatibility_key(self._runtime())
+        summary=self._session.summary
+        return {'duel_id':room['duel']['id'],'battle_id':combat['id'],'attempt':combat.get('recovery_attempt',0),
+                'compat':self._room_compat,'connected':True,'score':live['score'],
+                'proof':summary.get('ranked_desync_proof') if summary.get('ranked_failed') else None}
 
     def _ranked_active(self):
         match=(self._ranked.snapshot or {}).get('match')
@@ -107,6 +121,7 @@ class ClientAPI:
             raise ValueError('La ranked reanudada abrirá el juego automáticamente con el marcador confirmado.')
         ranked_id=ranked.get('id') if (origin=='duel' and ranked and not ranked.get('finished') and
             self._ranked_launches.get(ranked.get('id'))==self._bridge.invite) else None
+        room_combat=dict((self._bridge.snapshot or {}).get('combat') or {})
         def launch():
             if self._session:self._session.dispose()
             self._session=SessionDiagnostics(core.HERE/'logs',runtime,report_sink=self._reports.accept)
@@ -120,6 +135,14 @@ class ClientAPI:
                 self._bridge.runtime=runtime
                 launch_env={'BTC_ROOM_BRIDGE':self._bridge.name,'BT3_NET_NAME':self._store.profile()['name']}
                 launch_env['BTC_RANKED_SESSION']='1' if ranked_id else '0'
+                self._room_compat=None
+                if not ranked_id and room_combat.get('recovery_supported') and room_combat.get('role') in (1,2):
+                    from ranked_client import compatibility_key
+                    self._room_compat=compatibility_key(runtime)
+                    if room_combat.get('recovery_attempt',0)>0:
+                        seed=room_combat.get('resume_score');ft=room_combat.get('ft')
+                        if type(ft)is not int or not 1<=ft<=5 or not isinstance(seed,list) or len(seed)!=2 or any(type(v)is not int or not 0<=v<ft for v in seed):raise ValueError('Marcador de sala inválido')
+                        launch_env['BTC_ROOM_RESUME_SCORE']=str(seed[0])+':'+str(seed[1])
                 if ranked_id and ranked.get('attempt',0)>0:
                     seed=ranked.get('resume_score')
                     if not isinstance(seed,list) or len(seed)!=2 or any(type(v)is not int or v<0 or v>=2 for v in seed):raise ValueError('Marcador de reanudación inválido')
@@ -285,6 +308,23 @@ class ClientAPI:
             self._status='Revancha aceptada; esperando al rival.' if accept else 'Cerrando el set sin puntos.'
         self._work('Preparando la respuesta a la revancha…',submit,allow_game=True)
 
+    def _request_room_recovery(self,accept,battle_id):
+        room=self._bridge.snapshot or {};combat=room.get('combat') or {}
+        if combat.get('id')!=battle_id or not combat.get('recovery') or combat.get('role') not in (1,2):raise ValueError('La continuación de sala ya no está disponible.')
+        def submit():
+            from ranked_client import compatibility_key
+            if accept and self._running():
+                if self._session.summary.get('ranked_connected'):raise ValueError('Espera a que termine la conexión interrumpida.')
+                if not self._session.request_close():raise ValueError('Cierra el juego interrumpido para continuar.')
+                deadline=time.monotonic()+18
+                while self._running() and time.monotonic()<deadline:time.sleep(.1)
+                if self._running():raise ValueError('El juego sigue abierto. Ciérralo y acepta nuevamente.')
+            values={'duel_id':room['duel']['id'],'battle_id':battle_id,'attempt':combat.get('recovery_attempt',0),'accept':accept}
+            if accept:values['compat']=compatibility_key(self._runtime())
+            self._bridge.submit_service('duel_recovery_vote',**values)
+            self._status='Continuación aceptada; esperando al rival en la sala.' if accept else 'Duelo anulado; permaneces en la sala.'
+        self._work('Preparando la continuación del duelo de sala…',submit,allow_game=True)
+
     def _casual_duel_tick(self):
         room=self._bridge.snapshot or {};combat=room.get('combat') or {}
         if not combat or (combat.get('role') not in (1,2) and not (combat.get('status')=='finished' and combat.get('self_enrolled'))):
@@ -304,6 +344,9 @@ class ClientAPI:
         session=str(self._session.path) if self._session else None
         key=combat['id'];now=time.monotonic()
         binding=self._casual_bindings.setdefault(key,dict(self._live_duels.get(key) or {'session':session,'serial':summary.get('ranked_serial',0)},sent=0,ended=None))
+        if combat.get('recovery'):
+            self._status='Desync en la sala · ambos luchadores deben aceptar continuar el FT.'
+            return
         if combat.get('status')=='finished':
             import copy
             if key not in self._dismissed_duels:
@@ -317,6 +360,9 @@ class ClientAPI:
             return
         began=summary.get('ranked_serial',0)>binding['serial'] or (session!=binding['session'] and summary.get('ranked_serial',0)>0)
         if not began:return
+        if combat.get('recovery_supported') and summary.get('ranked_failed') and summary.get('ranked_desync_proof'):
+            self._status='Desync detectado · esperando confirmación del rival en la sala.'
+            return
         score=summary.get('duel_exit_score') or (summary.get('ranked_score') if summary.get('ranked_completed') else None)
         ft=combat.get('ft',0)
         valid=isinstance(score,list) and len(score)==2 and all(type(v)is int and 0<=v<=ft for v in score) and ((score[0]==ft)!=(score[1]==ft))
@@ -581,6 +627,9 @@ class ClientAPI:
                         self._status='Cambios guardados.'
                     self._work('Preparando cambios…',apply)
             elif kind=='rematch':self._request_rematch(str(values.get('battle_id','')))
+            elif kind=='room_recovery':
+                if type(values.get('accept'))is not bool:raise ValueError('Respuesta no válida')
+                self._request_room_recovery(values['accept'],values.get('battle_id'))
             elif kind=='ranked_recovery':
                 if type(values.get('accept')) is not bool:raise ValueError('Respuesta inválida')
                 self._request_ranked_recovery(values['accept'])
@@ -787,6 +836,11 @@ def main(admin=False):
                 recovered=result['ranked_recovery_fixture']
                 if not all(recovered[k] for k in ('visible','score','reward','fits','acceptedDisabled','closedOnResume')) or recovered['buttons']!=2 or recovered['overflow'] or recovered['errors']:raise RuntimeError('Falló la interfaz de reanudación ranked: '+json.dumps(recovered))
                 import hashlib
+                window.resize(820,600)
+                window.evaluate_js("window.roomRecoveryBackup=state;closeDialog();state={...state,busy:false,room:{room_code:'BTC-TEST12',title:'Sala de prueba',capacity:8,self_id:1,host_id:3,users:[{id:1,name:'P1',ready:true},{id:2,name:'P2',ready:true},{id:3,name:'Host',ready:true}],messages:[],duel:{id:'offer',status:'accepted',from:1,to:2,name1:'P1',name2:'P2',ft:5,seconds:360,characters:2},combat:{id:'room-recovery-fixture',role:1,status:'running',ft:5,recovery_attempt:0,recovery:{score:[4,2],accepted:false,confirmations:0}}}};showView('lobby');renderLobby();renderRoomRecovery()")
+                result['room_recovery_view']=window.evaluate_js("({open:document.querySelector('#dialog').open,inline:!!document.querySelector('#room-recovery-inline'),text:document.querySelector('#dialog').textContent,errors:window.btcRenderErrors.slice(),fits:(()=>{const r=document.querySelector('#dialog').getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth})()})")
+                if not result['room_recovery_view']['open'] or not result['room_recovery_view']['inline'] or not result['room_recovery_view']['fits'] or result['room_recovery_view']['errors']:raise RuntimeError('Falló la continuación en sala.')
+                window.evaluate_js("closeDialog();state=window.roomRecoveryBackup;showView('home')")
                 result['css_sha256']=hashlib.sha256(result.pop('styles').encode()).hexdigest()
                 manifest=json.loads((core.RESOURCE_ROOT/'web_client'/'design-integrity.json').read_text(encoding='utf-8'))
                 result['approved_css_identical']=result['css_sha256']==manifest['original_css_sha256']

@@ -1,3 +1,16 @@
+# Rising Battle 2.1.3 — Continuar el FT desde la sala
+
+- Los duelos de sala pueden reanudarse tras un desync coincidente de ambos luchadores. El aviso aparece automáticamente y los botones también quedan en la sala.
+- Ambos deben aceptar en 120 segundos. La conexión del combate se renueva y se vuelve a selección con el marcador confirmado; la sala, sus miembros y el chat permanecen abiertos.
+- Admite FT1 a FT5. Si rechazan, caduca o faltan pruebas coincidentes, el duelo queda sin ganador y la sala sigue disponible. La pelea interrumpida no suma una victoria.
+- Esta continuación casual no aplica puntos ni bonos de ranked. La reanudación ranked conserva sus reglas anteriores.
+- Requiere que ambos luchadores usen 2.1.3 y que el servicio de salas admita la función. No activa un sistema nuevo de brackets ni espectador.
+- Motor fijo 0.1.38.1 y CSS aprobado conservados. La temporada y los puntos existentes no se reinician.
+
+Validación: pruebas locales del servicio con SQLite, del cliente, del marcador nativo y de enlace con el motor fijo. La confirmación en una partida real entre dos PCs queda pendiente.
+
+---
+
 # Rising Battle 2.1.2 — Nueva temporada y actualización automática
 
 - **Nueva temporada ranked:** comienza en 1000 puntos, con estadísticas a cero y sin abandonos ni penalizaciones heredados. Activada en el servicio el 18 de diciembre de 2026. La temporada anterior queda archivada; se conservan perfiles y amigos. No elimina las penalizaciones por abandonos futuros.

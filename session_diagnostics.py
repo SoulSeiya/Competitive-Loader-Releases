@@ -86,10 +86,10 @@ class SessionDiagnostics:
             self.summary['duel_exit_score']=None
         elif 'btc: session_end' in low:
             self.summary['ranked_connected']=False
-        if 'btc: ranked_resume_score ' in low:
+        if 'btc: ranked_resume_score ' in low or 'btc: room_resume_score ' in low:
             import re
-            restored=re.search(r'P1=([01]) P2=([01]) target=2',line)
-            if restored:self.summary['ranked_score']=[int(restored[1]),int(restored[2])]
+            restored=re.search(r'P1=([0-4]) P2=([0-4]) target=([1-5])',line)
+            if restored and all(int(restored[i])<int(restored[3]) for i in (1,2)):self.summary['ranked_score']=[int(restored[1]),int(restored[2])]
         if 'btc: pause_exit' in low or 'btc: set_result' in low:
             import re
             outcome=re.search(r'P1=(\d+) P2=(\d+) target=(\d+)',line)
