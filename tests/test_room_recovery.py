@@ -3,12 +3,22 @@ import unittest
 from unittest.mock import MagicMock,patch
 from tests import test_web_client as fixtures
 from session_diagnostics import SessionDiagnostics
+from rising_room_bridge import RoomBridge
 import competitive_loader as core
 
 
 class RoomRecoveryTests(unittest.TestCase):
     setUp=fixtures.WebClientTests.setUp
     duel_fixture=fixtures.WebClientTests.duel_fixture
+
+    def test_room_heartbeat_replaces_poll_to_avoid_extra_cloudflare_requests(self):
+        bridge=object.__new__(RoomBridge);bridge.client=MagicMock()
+        bridge.snapshot={'combat':{'status':'running','recovery_supported':1}}
+        bridge.recovery_telemetry=lambda:{'battle_id':'battle','compat':'a'*64}
+        bridge._poll_service()
+        bridge.client.send.assert_called_once_with('duel_recovery_heartbeat',battle_id='battle',compat='a'*64)
+        bridge.client.send.reset_mock();bridge.snapshot['combat']['recovery']={'score':[1,0]}
+        bridge._poll_service();bridge.client.send.assert_called_once_with('poll')
 
     def test_native_room_seed_accepts_ft5_without_finishing_or_changing_ranked(self):
         session=object.__new__(SessionDiagnostics);session.summary={}

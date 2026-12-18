@@ -163,7 +163,7 @@
   "rising_invite.py": "4e218ac1f81f81cdc13fc606e8a22d01b00108fc147bc63d51b5e03f926877bf",
   "rising_room.py": "dfa91eb30cc072d8b3fd8c0633377cc226b5201b0f94285741d3732d8a3cc136",
   "rising_room_bots.py": "f8e52010435285e4ca2ffe11a807960f0bc18004b04205ce2f43997f1910f19e",
-  "rising_room_bridge.py": "0f57227e903d8263875e514aea8047f325937a89733154ff4780956dad68808a",
+  "rising_room_bridge.py": "21a5e5e147662f59bb27b7880c29af3c6b47d105ed5f236f4be8e65f65229fcf",
   "rising_service.py": "27157743acd8e9b34f5197df54f93fdacd6284080bb476099651ac121b85bbc9",
   "rising_tournament.py": "3b31f175dbd2191a7aa5df1edd3a525a5371251fe0b98a4af627c0cc5b617e8b",
   "session_diagnostics.py": "a17602e7e5a4a885f72a5f6d7f870425e5138e4b22547663e12ae9ccd9629edd",
@@ -256,7 +256,7 @@
   "tests/test_background_update.py": "24b7c62c964df63c8a0377dcb36879ff52172a67e757d2d5e8c09d73e48769c2",
   "tests/test_automatic_update.py": "c750376fdd949c2e6381ac66fdde15460734225f2d96965e2c5a7b06eda53ff7",
   "tests/test_required_diagnostics.py": "a8931bc06c8857e72b1ad5f21289bb22a0124f2ef12a5cd082bb07747eeae800",
-  "tests/test_room_recovery.py": "d93c153dd2d99e9bc22b170e05fa6e0511c3d07109cba3be97d7e979b45b9ab1",
+  "tests/test_room_recovery.py": "577c519b2ce055620ff1c27621d8a49158e3d385afaeda28ce6e1bbd074e30b6",
   "service/room_recovery.mjs": "01aa769116fc577390c59175f12822a6110b29a88f1668ea04362869f32b009c",
   "service/test_room_recovery.mjs": "bfef5f49ff1782bb810963f9219de1e80677e923a25b6ef55714c36098ec4e6f"
 }

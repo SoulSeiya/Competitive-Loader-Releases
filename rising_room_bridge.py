@@ -122,6 +122,14 @@ class RoomBridge:
         if op!='duel_recovery_vote':raise RoomError('Operación de sala no válida')
         self.service_commands.put_nowait((op,values))
 
+    def _poll_service(self):
+        # A recovery heartbeat returns the full room snapshot: do not also poll.
+        combat=(self.snapshot or {}).get('combat') or {}
+        if combat.get('recovery_supported') and combat.get('status')=='running' and not combat.get('recovery') and self.recovery_telemetry:
+            values=self.recovery_telemetry()
+            if values:return self.client.send('duel_recovery_heartbeat',**values)
+        return self.client.send('poll')
+
     def _publish(self):
         if self.profile_store and self.snapshot:
             t=self.snapshot.get('tournament') or {};c=self.snapshot.get('combat') or {}
@@ -422,11 +430,7 @@ class RoomBridge:
                 if self.client and now - last_poll >= 2.0:
                     last_poll = now
                     try:
-                        self.snapshot = self.client.send("poll")
-                        combat=(self.snapshot or {}).get('combat') or {}
-                        if combat.get('recovery_supported') and combat.get('status')=='running' and not combat.get('recovery') and self.recovery_telemetry:
-                            values=self.recovery_telemetry()
-                            if values:self.snapshot=self.client.send('duel_recovery_heartbeat',**values)
+                        self.snapshot = self._poll_service()
                         last_ok = now
                     except (RoomError, ValueError, KeyError, TypeError) as exc:
                         self.notice = str(exc)
