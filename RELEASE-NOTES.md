@@ -1,3 +1,19 @@
+# Rising Battle 2.1.2 — Nueva temporada y actualización automática
+
+- **Nueva temporada ranked:** comienza en 1000 puntos, con estadísticas a cero y sin abandonos ni penalizaciones heredados. Activada en el servicio el 18 de diciembre de 2026. La temporada anterior queda archivada; se conservan perfiles y amigos. No elimina las penalizaciones por abandonos futuros.
+- **Actualización automática del Launcher:** descarga y verifica la nueva versión en segundo plano. Si dispone de la huella SHA-256, anuncia diez segundos y la instala al quedar libre, reiniciando el cliente. Espera si hay juego, sala, búsqueda ranked, set u operación pendiente. El motor BTC no se actualiza. La edición Admin usa su paquete separado.
+- **Qué se envía:** un informe técnico filtrado con jugadores, personajes, trajes, escenario, acciones/habilidades registradas, versiones, huellas de datos y estado de red. No se suben los archivos TXT completos, chats, ISO ni memory. Solo el administrador autorizado puede consultar los reportes y se conservan 14 días en el servicio. Si falla la conexión, el cliente reintenta en segundo plano.
+- **Se mantiene la continuación ranked tras desync:** ambos deben aceptar, conserva el marcador confirmado y vuelve a selección mediante una conexión nueva. Al completar el FT reanudado, el ganador recibe Elo normal y +10 de juego limpio separado; el perdedor no pierde Elo y recibe +6 puntos ranked. Se aplica una sola vez y no cubre abandonos. No se incorpora a los duelos casuales.
+- Se conservan FT2 / 360 segundos / 2 personajes, motor BTC fijo 0.1.38.1, datos modificados y CSS aprobado. Start sigue permitiendo saltar las intros y queda bloqueado en combate entre jugadores; contra CPU mantiene la pausa. Personalizado 1/2/3 continúa disponible y Normal bloqueado.
+
+**Para quienes usan una versión anterior:** deben instalar esta actualización una vez mediante su actualizador actual. La instalación automática se aplica desde la 2.1.2; los clientes antiguos conservan su actualizador hasta instalarla.
+
+**Validación:** 184 pruebas Python ejecutadas, 172 correctas y 12 omitidas en el entorno local; pruebas locales del servicio con SQLite y arranque del EXE en Windows. La interfaz se comprobó sin errores visuales y con el CSS aprobado idéntico. La temporada está activada y su clasificación vacía se comprobó en el servicio real. Aún falta probar la actualización completa entre dos versiones publicadas y una partida real entre dos PCs con esta versión. Los metadatos cercanos a un desync ayudan a acotar el fallo, pero no prueban su causa.
+
+Las notas siguientes describen versiones anteriores: sus opciones y reglas quedan sustituidas donde la 2.1.2 indique un cambio.
+
+---
+
 # Rising Battle 2.1.1 — Puntos al completar una ranked reanudada
 
 - Al completar el FT reanudado después de un desync confirmado por ambos, el perdedor no pierde Elo y recibe +6 puntos de ranked. Sustituye la pérdida normal y el bono separado de +3 de 2.1.0.

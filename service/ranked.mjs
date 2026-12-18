@@ -4,7 +4,7 @@ export class RankedError extends Error {}
 const fail=m=>{throw new RankedError(m);};
 const random=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(v=>v.toString(16).padStart(2,'0')).join('');
 const sha=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(v=>v.toString(16).padStart(2,'0')).join('');
-const season='btc-beta-publica-1';
+const season='btc-publica-2026-12';
 export const rankedRules={ft:2,seconds:360,characters:2};
 const fresh=(m,id,now)=>m.seen[id]!==undefined&&now-m.seen[id]<20000;
 const tier=r=>r<1100?'Bronce':r<1250?'Plata':r<1450?'Oro':'Diamante';

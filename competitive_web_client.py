@@ -41,6 +41,9 @@ class ClientAPI:
         self._release=None;self._releases=[];self._release_error='';self._checking=False
         from background_update import BackgroundUpdate
         self._update=BackgroundUpdate(core.stage_loader_update)
+        self._command_lock=threading.RLock()
+        self._last_update_check=0;self._auto_update_due=None;self._auto_update_key=None
+        self._auto_update_attempted=set();self._update_installing=False
         self._auto_attempts=set();self._pending_launch=None;self._last_launch=0
         self._last_notice='';self._avatar_stamp=None;self._avatar=''
         self._started=False
@@ -140,6 +143,7 @@ class ClientAPI:
         with self._lock:
             if self._checking:return
             self._checking=True;self._release_error=''
+            self._last_update_check=time.monotonic()
         def worker():
             try:
                 info=core.latest_loader_release_info()
@@ -148,6 +152,39 @@ class ClientAPI:
             except Exception as exc:self._release_error=str(exc)
             finally:self._checking=False
         threading.Thread(target=worker,name='BTC loader versions',daemon=True).start()
+
+    def _update_blocked(self):
+        return bool(self._busy or self._update_installing or self._running() or
+                    self._ranked_reserved() or self._bridge.client or self._bridge.snapshot or
+                    self._bridge.invite or self._pending_launch or self._pending_game_close or
+                    self._pending_rematch or self._direct_offers or
+                    not self._social.launches.empty() or not self._ranked.launches.empty() or
+                    self._setup['phase']=='installing')
+
+    def _automatic_update_tick(self, now=None):
+        if self._admin or not getattr(sys,'frozen',False) or self._closed.is_set():return
+        now=time.monotonic() if now is None else now
+        if now-self._last_update_check>=1800 and not self._checking:self._check()
+        with self._command_lock:
+            release=self._release or {}
+            digest=str(release.get('digest') or '')
+            verified=(digest.startswith('sha256:') and len(digest)==71 and
+                      all(c in '0123456789abcdef' for c in digest[7:]))
+            key=self._update.key(release)
+            if (self._checking or self._release_error or classify_release(release)!='available' or
+                    not verified or self._update.snapshot()['phase']!='ready' or
+                    self._update_blocked() or key in self._auto_update_attempted):
+                self._auto_update_due=None;return
+            if core.online_memory_guard_active() or core._is_game_running():
+                self._auto_update_due=None;return
+            if self._auto_update_due is None or self._auto_update_key!=key:
+                self._auto_update_key=key;self._auto_update_due=now+10
+            if now<self._auto_update_due:
+                self._status='Actualización lista: el Launcher se reiniciará automáticamente en '+str(max(1,int(self._auto_update_due-now)))+' s.'
+                return
+            self._auto_update_attempted.add(key)
+            result=self.command('update')
+            if not result.get('ok'):self._status=result.get('error','No se pudo actualizar el Launcher.')
 
     def _remember_live_duel(self, snapshot):
         summary=self._session.summary if self._session else {}
@@ -372,6 +409,7 @@ class ClientAPI:
                     self._auto_attempts.add(key);self._play(origin='duel')
                 if self._bridge.notice!=self._last_notice:
                     self._last_notice=self._bridge.notice;self._status=self._last_notice
+                self._automatic_update_tick()
             except Exception as exc:self._status=str(exc)
 
     def _start(self):
@@ -389,7 +427,7 @@ class ClientAPI:
         peer=self._duel_peers.get(self._bridge.invite)
         peer_name=next((f.get('name') for f in (self._social.snapshot or {}).get('friends',[]) if f.get('id')==peer),None)
         duel=present_duel(self._bridge.snapshot,self._last_duel,self._duel_live(),self._store.profile(),peer_name,self._running(),self._busy,self._pending_duel_rules.get(self._bridge.invite))
-        return {'admin':self._admin,'update_download':self._update.snapshot(),'diagnostics':{'enabled':diagnostic_preference(self._store),'status':self._reports.status,'last_report':self._reports.last_id},'duel_view':duel,'profile':self._store.profile(),'identity':dict(self._store.identity_state(),**self._identity.snapshot()),'avatar':self._avatar,'social':self._social.snapshot,
+        return {'admin':self._admin,'update_download':self._update.snapshot(),'diagnostics':{'required':True,'enabled':diagnostic_preference(self._store),'status':self._reports.status,'last_report':self._reports.last_id},'duel_view':duel,'profile':self._store.profile(),'identity':dict(self._store.identity_state(),**self._identity.snapshot()),'avatar':self._avatar,'social':self._social.snapshot,
                 'social_status':self._social.status,'conversation':self._social.conversation,
                 'room':self._bridge.snapshot,'rooms':self._bridge.directory,'room_code':self._bridge.invite,
                 'status':self._status,'busy':self._busy,'running':self._running(),'ranked_error':self._ranked_validation_error or self._ranked.error,
@@ -405,6 +443,11 @@ class ClientAPI:
                 'update_state':classify_release(self._release) if self._release and not self._release_error else 'error' if self._release_error else 'checking'}
 
     def command(self, kind, values=None):
+        with self._command_lock:
+            if self._update_installing:return {'ok':False,'error':'El Launcher está instalando su actualización.'}
+            return self._command(kind,values)
+
+    def _command(self, kind, values=None):
         """Explicit allowlist: no arbitrary Python, paths or tournament opcodes."""
         values=values or {}
         try:
@@ -552,7 +595,7 @@ class ClientAPI:
                 value=values.get('enabled')
                 if type(value)is not bool:raise ValueError('Preferencia no válida')
                 self._reports.enabled(value)
-                self._status='Diagnósticos automáticos activados.' if value else 'Diagnósticos desactivados; cola pendiente eliminada.'
+                self._status='Los diagnósticos técnicos se envían automáticamente de forma obligatoria.'
             elif kind=='preferences':
                 if any(k not in ('fast_start','close_duel_game','precise_timing','fast_menu_art') or type(v)is not bool for k,v in values.items()):raise ValueError('Preferencias no válidas.')
                 config=core.load_config();config.update(values);core.save_config(config)
@@ -586,12 +629,22 @@ class ClientAPI:
                 if core.online_memory_guard_active() or core._is_game_running():raise ValueError('Cierra el juego antes de actualizar el Loader.')
                 if self._admin:raise ValueError('La edición privada se actualiza con su paquete de administrador.')
                 if self._ranked_reserved():raise ValueError('Cancela la búsqueda o termina la ranked antes de actualizar.')
+                if self._update_blocked():raise ValueError('Termina las operaciones y sal de la sala antes de actualizar.')
                 release=dict(self._release)
                 def update():
-                    staged=self._update.wait_ready(release)
-                    core.schedule_loader_update(staged)
-                    self._force_close=True;self._window.destroy()
-                self._work('Preparando la actualización del Loader…',update)
+                    try:
+                        staged=self._update.wait_ready(release)
+                        if core.online_memory_guard_active() or core._is_game_running():raise ValueError('Cierra el juego antes de actualizar.')
+                        core.schedule_loader_update(staged)
+                        self._force_close=True;self._window.destroy()
+                    except Exception:
+                        self._update_installing=False
+                        raise
+                self._update_installing=True
+                try:self._work('Preparando la actualización del Loader…',update)
+                except Exception:
+                    self._update_installing=False
+                    raise
             elif kind=='admin_reports':
                 if not self._admin:raise ValueError('Acción solo disponible en la edición privada.')
                 import webview
@@ -673,8 +726,8 @@ def main(admin=False):
                 if result['setup_long_paths']['overflowX'] or result['setup_long_paths']['overflowY'] or not result['setup_long_paths']['buttonsInside'] or not result['setup_long_paths']['pathsClipped']:raise RuntimeError('Las rutas largas desbordan el asistente.')
                 window.evaluate_js("state.setup=window.btcSetupBackup;closeDialog();showView('home')")
                 window.evaluate_js("diagnosticsDialog()")
-                result['diagnostics_view']=window.evaluate_js("({enabled:document.querySelector('#diagnostics-setting').checked,status:document.querySelector('#diagnostics-status').textContent,overflowX:document.querySelector('#dialog').scrollWidth>document.querySelector('#dialog').clientWidth,overflowY:document.querySelector('#dialog').scrollHeight>document.querySelector('#dialog').clientHeight,errors:window.btcRenderErrors.slice()})")
-                if not result['diagnostics_view']['enabled'] or result['diagnostics_view']['overflowX'] or result['diagnostics_view']['overflowY'] or result['diagnostics_view']['errors']:raise RuntimeError('Falló el diálogo de diagnósticos.')
+                result['diagnostics_view']=window.evaluate_js("({enabled:state.diagnostics.enabled,required:state.diagnostics.required,togglePresent:!!document.querySelector('input#diagnostics-setting'),status:document.querySelector('#diagnostics-status').textContent,overflowX:document.querySelector('#dialog').scrollWidth>document.querySelector('#dialog').clientWidth,overflowY:document.querySelector('#dialog').scrollHeight>document.querySelector('#dialog').clientHeight,errors:window.btcRenderErrors.slice()})")
+                if not result['diagnostics_view']['enabled'] or not result['diagnostics_view']['required'] or result['diagnostics_view']['togglePresent'] or result['diagnostics_view']['overflowX'] or result['diagnostics_view']['overflowY'] or result['diagnostics_view']['errors']:raise RuntimeError('Falló el diálogo de diagnósticos.')
                 window.evaluate_js("closeDialog()")
                 window.evaluate_js("performanceDialog()")
                 result['performance_view']=window.evaluate_js("({fastArt:document.querySelector('#art-performance').checked,preciseTiming:document.querySelector('#timer-performance').checked,overflowX:document.querySelector('#dialog').scrollWidth>document.querySelector('#dialog').clientWidth,overflowY:document.querySelector('#dialog').scrollHeight>document.querySelector('#dialog').clientHeight,errors:window.btcRenderErrors.slice()})")

@@ -28,6 +28,8 @@ jobs:
           $env:TEMP = $env:RUNNER_TEMP
           $env:TMP = $env:RUNNER_TEMP
           python -m pip install -r requirements-build.txt
+          python -m unittest tests.test_automatic_update tests.test_required_diagnostics
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas de actualización automática' }
           if (Test-Path 'competitive_web_client.py') {
             python -m unittest tests.test_score tests.test_combat_trace tests.test_combat_activity tests.test_background_update tests.test_rising_room.BridgeTests.test_ranked_bit_is_bound_to_the_exact_room_and_clears_for_casual tests.test_diagnostic_history tests.test_diagnostic_reports tests.test_window_chrome tests.test_profile_identity tests.test_challonge_client tests.test_challonge_shared tests.test_fresh_installation tests.test_duel_presentation tests.test_ranked_client tests.test_web_client tests.test_room_cleanup tests.test_updater tests.test_github_releases tests.test_client_updates tests.test_social_client tests.test_candidate_profile
           } else { python -m unittest discover -s tests -v }
@@ -59,7 +61,7 @@ jobs:
             python -m PyInstaller --noconfirm --distpath dist-web --workpath build-web 'build_gui/Competitive Web Client.spec'
             if ($LASTEXITCODE -ne 0) { throw 'Fallo PyInstaller del cliente web' }
             New-Item -ItemType Directory -Force release | Out-Null
-            Compress-Archive -Path 'dist-web/Competitive Loader.exe',licenses,README.md -DestinationPath release/CompetitiveLoader-windows-x64.zip -Force
+            Compress-Archive -Path 'dist-web/Competitive Loader.exe',licenses,README.md,RELEASE-NOTES.md -DestinationPath release/CompetitiveLoader-windows-x64.zip -Force
           } else { ./build.ps1 -Python python }
       - name: Comprobar EXE
         shell: pwsh

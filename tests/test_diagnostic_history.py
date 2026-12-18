@@ -25,8 +25,8 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(history_reports(root,'a'*32),[])
             store=ProfileStore(root/'profile.sqlite3','QA');manager=ReportManager(store,root)
             self.assertFalse(manager.history_requested.is_set());manager.request_history();self.assertTrue(manager.history_requested.is_set())
-            manager.enabled(False)
-            with self.assertRaises(ValueError):manager.request_history()
+            with self.assertRaises(ValueError):manager.enabled(False)
+            self.assertTrue(manager.history_requested.is_set())
 
     def test_acknowledged_reports_are_not_queued_on_next_bulk_request(self):
         with tempfile.TemporaryDirectory() as folder:

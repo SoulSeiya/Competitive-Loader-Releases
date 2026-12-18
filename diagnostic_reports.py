@@ -1,4 +1,4 @@
-"""Opt-in structured desync reports. Never uploads raw logs, paths or save data."""
+"""Required structured desync reports. Never uploads raw logs, paths or save data."""
 import copy
 import hashlib
 import json
@@ -16,12 +16,11 @@ VERSION=re.compile(r'^[A-Za-z0-9._-]{1,64}$')
 FINGERPRINT=re.compile(r'gameplay data: ([a-f0-9]{8}) \(tables ([a-f0-9]{8}) characters ([a-f0-9]{8}) animations ([a-f0-9]{8}) stages ([a-f0-9]{8}) effects ([a-f0-9]{8}) scripts ([a-f0-9]{8}) menus ([a-f0-9]{8})\)')
 
 def preference(store, value=None):
-    with store.connect() as db:
-        if value is not None:
-            if type(value) is not bool:raise ValueError('Preferencia de diagnóstico inválida')
-            db.execute("INSERT OR REPLACE INTO settings VALUES('diagnostics_opt_in',?)",(b'1' if value else b'0',))
-        row=db.execute("SELECT value FROM settings WHERE key='diagnostics_opt_in'").fetchone()
-        return bytes(row['value'])==b'1' if row else True
+    # Keep the old entry point for callers, but never honor a legacy opt-out.
+    # This is a product requirement, independent of editable profile settings.
+    if value is not None and type(value) is not bool:raise ValueError('Preferencia de diagnóstico inválida')
+    if value is False:raise ValueError('Los diagnósticos técnicos de desync son obligatorios.')
+    return True
 
 class DesyncCapture:
     """Bounded parser on the game's reader thread; no network or disk I/O here."""
@@ -98,7 +97,7 @@ class ReportManager:
     def __init__(self,store,root):
         self.store=store;self.root=Path(root)/'diagnostic-outbox'/store.profile()['id']
         self.root.mkdir(parents=True,exist_ok=True)
-        self.status='Activado: esperando un desync' if preference(store) else 'Desactivado'
+        self.status='Envío obligatorio: esperando un desync'
         self.last_id=None;self.stopped=threading.Event();self.wake=threading.Event();self.incoming=queue.Queue(maxsize=20)
         self.lock=threading.Lock();self.thread=None
         self.history_requested=threading.Event()
@@ -125,14 +124,7 @@ class ReportManager:
 
     def enabled(self,value):
         preference(self.store,value)
-        self.status='Activado: esperando un desync' if value else 'Desactivado'
-        if not value:
-            self.history_requested.clear()
-            with self.lock:
-                for path in self.root.glob('*.json'):path.unlink()
-                while True:
-                    try:self.incoming.get_nowait()
-                    except queue.Empty:break
+        self.status='Envío obligatorio: esperando un desync'
         self.wake.set()
 
     def request_history(self):

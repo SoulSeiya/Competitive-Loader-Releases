@@ -34,15 +34,16 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(out[-1]['network']['connection'],'direct');self.assertEqual(out[-1]['network']['rollback'],8)
         self.assertEqual(len(out[-1]['network']['samples']),12)
 
-    def test_default_enabled_persists_opt_out_and_does_not_queue_existing_reports(self):
+    def test_required_diagnostics_reject_opt_out_and_keep_reports(self):
         with tempfile.TemporaryDirectory() as folder:
             store=ProfileStore(Path(folder)/'profile.sqlite3','QA');self.assertTrue(preference(store))
-            manager=ReportManager(store,folder);manager.enabled(False)
-            self.assertFalse(preference(ProfileStore(store.path)))
+            manager=ReportManager(store,folder)
+            with self.assertRaises(ValueError):manager.enabled(False)
+            self.assertTrue(preference(ProfileStore(store.path)))
             manager.accept({'report_id':'a'*32,'context':{}})
-            with patch('social_client.protect',side_effect=AssertionError('must not touch credentials')):
+            with patch('social_client.protect',return_value=b'sealed'):
                 manager._persist(manager.incoming.get_nowait())
-            self.assertEqual(list(manager.root.glob('*.json')),[])
+            self.assertEqual(len(list(manager.root.glob('*.json'))),1)
 
     def test_match_binding_is_copied_and_spectators_have_no_side(self):
         room={'room_code':'BTC-ABCDEF','token':'proof','self_id':1,'combat':{'id':'a'*24,'current':1,'status':'running','ft':2,'seconds':360,'characters':2,'matches':[{'id':1,'p1':1,'p2':2}]}}
@@ -58,7 +59,8 @@ class ReportTests(unittest.TestCase):
             with patch('social_client.protect',return_value=b'encrypted-proof'):
                 manager._persist(copy.deepcopy(out[0]))
             text=next(manager.root.glob('*.json')).read_text();self.assertNotIn('do-not-store-plaintext',text)
-            manager.enabled(False);self.assertEqual(list(manager.root.glob('*.json')),[])
+            with self.assertRaises(ValueError):manager.enabled(False)
+            self.assertEqual(len(list(manager.root.glob('*.json'))),1)
 
     def test_game_thread_only_enqueues_and_transport_keeps_credentials_outside_report(self):
         import io
